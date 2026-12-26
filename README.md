@@ -11,7 +11,7 @@ Plug `a11y-stick-mcp` into **Claude Code**, **Claude Desktop**, **OpenAI Codex**
 
 - **Zero external dependencies:** Pure Python 3.9+ standard library (`html.parser` + JSON-RPC 2.0 over stdio).
 - **Real MCP server:** Works with both `Content-Length` framed and newline-delimited JSON-RPC 2.0 transports.
-- **11 focused WCAG 2.2 rules:** Every finding includes line number, severity, WCAG criterion, snippet, and exact fix guidance.
+- **12 focused WCAG 2.2 rules:** Every finding includes line number, severity, WCAG criterion, snippet, and exact fix guidance.
 - **Dual mode:** Run inside your AI agent via MCP (`a11y-stick-mcp`) or directly in terminal / CI (`a11y-stick audit . --fail-below 90`).
 
 ## Quickstart
@@ -53,7 +53,7 @@ Or without installing scripts globally:
 Exposed MCP tools:
 - `audit_html`: Audit raw HTML strings and return `score` (0-100), `grade` (A-F), and fixes.
 - `audit_path`: Audit a file or recursively scan a directory (`.html`, `.htm`, `.xhtml`, `.vue`, `.jsx`, `.tsx`).
-- `list_rules`: Return all 11 built-in rules with WCAG 2.2 mappings.
+- `list_rules`: Return all 12 built-in rules with WCAG 2.2 mappings.
 
 ### Standalone CLI Usage
 
@@ -74,13 +74,14 @@ a11y-stick rules
 a11y-stick serve
 ```
 
-## Built-in Accessibility Rules (11)
+## Built-in Accessibility Rules (12)
 
 | Rule ID | Severity | WCAG 2.2 | What It Catches |
 | --- | --- | --- | --- |
 | `NO_KEYBOARD_CLICKABLE` | Critical | 2.1.1 Keyboard (A) | Clickable non-native tags (`<div>`, `<span>`) without keyboard support |
 | `MISSING_BUTTON_NAME` | Critical | 4.1.2 Name, Role, Value (A) | Buttons with no visible text, `aria-label`, or image `alt` |
 | `POSITIVE_TABINDEX` | High | 2.4.3 Focus Order (A) | Positive `tabindex` values that scramble tab order |
+| `MODAL_MISSING_FOCUS_RETURN` | High | 2.4.3 Focus Order (A) | Custom modal/menu overlays (`role="dialog"`, `role="menu"`, `aria-modal="true"`) that do not restore focus to the triggering control on close |
 | `MISSING_IMG_ALT` | High | 1.1.1 Non-text Content (A) | Images missing an `alt` attribute |
 | `MISSING_FORM_LABEL` | High | 3.3.2 Labels or Instructions (A) | Inputs/selects/textareas without `<label>` or ARIA label |
 | `MISSING_SKIP_LINK` | Medium | 2.4.1 Bypass Blocks (A) | Full HTML docs without an anchor skip link |
