@@ -88,9 +88,37 @@ class TestAuditorRules(unittest.TestCase):
         self.assertIn("CHORDED_ACCESSKEY", ids)
         self.assertIn("AUTOPLAY_MEDIA", ids)
 
-    def test_rule_registry_has_11_rules(self):
+    def test_detects_modal_and_menu_missing_focus_return(self):
+        modal_html = '<div role="dialog" aria-modal="true"><div>Title</div><button onclick="closeModal()">Close</button></div>'
+        report = audit_html(modal_html)
+        self.assertIn("MODAL_MISSING_FOCUS_RETURN", [f["rule_id"] for f in report["findings"]])
+
+        menu_html = '<div role="menu"><button onclick="hideMenu()">Settings</button></div>'
+        report_menu = audit_html(menu_html)
+        self.assertIn("MODAL_MISSING_FOCUS_RETURN", [f["rule_id"] for f in report_menu["findings"]])
+
+    def test_allows_native_dialog_and_focus_restoring_modals(self):
+        native_html = '<dialog open><form method="dialog"><button>Close</button></form></dialog>'
+        self.assertNotIn("MODAL_MISSING_FOCUS_RETURN", [f["rule_id"] for f in audit_html(native_html)["findings"]])
+
+        attr_html = '<div role="dialog" aria-modal="true" data-return-focus="#open-btn"><button>Close</button></div>'
+        self.assertNotIn("MODAL_MISSING_FOCUS_RETURN", [f["rule_id"] for f in audit_html(attr_html)["findings"]])
+
+        nested_btn_html = (
+            '<div role="dialog" aria-modal="true"><div>Body</div>'
+            '<button onclick="closeModal(); triggerBtn.focus()">Close</button></div>'
+        )
+        self.assertNotIn("MODAL_MISSING_FOCUS_RETURN", [f["rule_id"] for f in audit_html(nested_btn_html)["findings"]])
+
+        script_html = (
+            '<div role="menu"><button onclick="closeMenu()">Item</button></div>'
+            '<script>const trigger = document.activeElement; function closeMenu(){ trigger.focus(); }</script>'
+        )
+        self.assertNotIn("MODAL_MISSING_FOCUS_RETURN", [f["rule_id"] for f in audit_html(script_html)["findings"]])
+
+    def test_rule_registry_has_12_rules(self):
         rules = list_rules()
-        self.assertEqual(len(rules), 11)
+        self.assertEqual(len(rules), 12)
         self.assertTrue(all("wcag" in r and "fix" in r for r in rules))
 
     def test_recursive_directory_audit(self):
@@ -148,7 +176,7 @@ class TestMCPServer(unittest.TestCase):
         body = raw_out.split("\r\n\r\n", 1)[1]
         data = json.loads(body)
         self.assertEqual(data["id"], 10)
-        self.assertEqual(len(json.loads(data["result"]["content"][0]["text"])["rules"]), 11)
+        self.assertEqual(len(json.loads(data["result"]["content"][0]["text"])["rules"]), 12)
 
         # Newline-delimited check
         req2 = (json.dumps({"jsonrpc": "2.0", "id": 11, "method": "ping"}) + "\n").encode("utf-8")
