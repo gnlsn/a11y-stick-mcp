@@ -87,6 +87,13 @@ RULES: Dict[str, Dict[str, str]] = {
         "title": "accesskey relies on OS/browser chorded modifier combinations",
         "fix": "Avoid accesskey chords; prefer clear focusable controls or remappable single-key workflows.",
     },
+    "MODAL_MISSING_FOCUS_RETURN": {
+        "id": "MODAL_MISSING_FOCUS_RETURN",
+        "severity": "high",
+        "wcag": "2.4.3 Focus Order (A)",
+        "title": "Modal or menu overlay does not indicate focus restoration on close",
+        "fix": "Use a native <dialog> or capture document.activeElement before opening and call .focus() on the triggering control when closing.",
+    },
 }
 
 

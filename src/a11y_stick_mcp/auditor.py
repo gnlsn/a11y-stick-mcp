@@ -14,6 +14,20 @@ EXEMPT_INPUT_TYPES = {"hidden", "submit", "reset", "button", "image"}
 SUPPORTED_EXTENSIONS = {".html", ".htm", ".xhtml", ".vue", ".jsx", ".tsx"}
 
 PX_DIM_RE = re.compile(r"\b(width|height|min-width|min-height)\s*:\s*(\d+(?:\.\d+)?)px", re.IGNORECASE)
+MODAL_ROLES = {"dialog", "alertdialog", "menu"}
+FOCUS_RETURN_ATTRS = {
+    "data-return-focus",
+    "data-focus-return",
+    "data-restore-focus",
+    "data-trigger-id",
+    "oncloseautofocus",
+    "onrequestclose",
+}
+FOCUS_RETURN_INLINE_RE = re.compile(r"(\.focus\s*\(|returnFocus|restoreFocus|onCloseAutoFocus)", re.IGNORECASE)
+FOCUS_RETURN_SCRIPT_RE = re.compile(
+    r"(returnFocus|restoreFocus|onCloseAutoFocus|(activeElement|previousFocus|lastFocused|trigger|opener)[\s\S]{0,400}\.focus\s*\()",
+    re.IGNORECASE,
+)
 
 
 def _grade_for_score(score: int) -> str:
@@ -55,6 +69,10 @@ class _StickA11yParser(HTMLParser):
         self.label_fors: Set[str] = set()
         self.form_controls: List[Dict[str, Any]] = []
         self.button_stack: List[Dict[str, Any]] = []
+        self.in_script = False
+        self.has_script_focus_return = False
+        self.overlay_stack: List[Dict[str, Any]] = []
+        self.overlays: List[Dict[str, Any]] = []
 
     def _add(self, rule_id: str, line: int, snippet: str, message: Optional[str] = None) -> None:
         meta = RULES[rule_id]
@@ -107,6 +125,9 @@ class _StickA11yParser(HTMLParser):
 
         elif tag_l == "title":
             self.in_title = True
+
+        elif tag_l == "script":
+            self.in_script = True
 
         elif tag_l == "label":
             self.in_label_depth += 1
@@ -209,9 +230,35 @@ class _StickA11yParser(HTMLParser):
             if not ("muted" in attr_keys and "controls" in attr_keys):
                 self._add("AUTOPLAY_MEDIA", line, snippet)
 
+        # Modal / menu focus-return tracking (non-native overlays)
+        role_val = attr_map.get("role", "").strip().lower()
+        is_aria_modal = attr_map.get("aria-modal", "").strip().lower() == "true"
+        inline_vals = " ".join(attr_map.values())
+        has_inline_focus_return = bool(
+            (attr_keys & FOCUS_RETURN_ATTRS) or FOCUS_RETURN_INLINE_RE.search(inline_vals)
+        )
+        if self.overlay_stack and has_inline_focus_return:
+            self.overlay_stack[-1]["has_focus_return"] = True
+
+        if tag_l != "dialog" and (role_val in MODAL_ROLES or is_aria_modal):
+            ov = {
+                "tag": tag_l,
+                "role": role_val or "dialog",
+                "line": line,
+                "snippet": snippet,
+                "has_focus_return": has_inline_focus_return,
+                "depth": 1,
+            }
+            self.overlay_stack.append(ov)
+            self.overlays.append(ov)
+        elif self.overlay_stack and self.overlay_stack[-1]["tag"] == tag_l:
+            self.overlay_stack[-1]["depth"] += 1
+
     def handle_data(self, data: str) -> None:
         if self.in_title and data.strip():
             self.has_title_text = True
+        if self.in_script and FOCUS_RETURN_SCRIPT_RE.search(data):
+            self.has_script_focus_return = True
         if self.button_stack and data.strip():
             self.button_stack[-1]["text_parts"].append(data.strip())
 
@@ -219,14 +266,29 @@ class _StickA11yParser(HTMLParser):
         tag_l = tag.lower()
         if tag_l == "title":
             self.in_title = False
+        elif tag_l == "script":
+            self.in_script = False
         elif tag_l == "label" and self.in_label_depth > 0:
             self.in_label_depth -= 1
         elif tag_l == "button" and self.button_stack:
             btn = self.button_stack.pop()
             if not btn["has_name"] and not "".join(btn["text_parts"]).strip():
                 self._add("MISSING_BUTTON_NAME", btn["line"], btn["snippet"])
+        if self.overlay_stack and self.overlay_stack[-1]["tag"] == tag_l:
+            self.overlay_stack[-1]["depth"] -= 1
+            if self.overlay_stack[-1]["depth"] <= 0:
+                self.overlay_stack.pop()
 
     def finalize(self) -> List[Dict[str, Any]]:
+        for ov in self.overlays:
+            if not (ov["has_focus_return"] or self.has_script_focus_return):
+                self._add(
+                    "MODAL_MISSING_FOCUS_RETURN",
+                    ov["line"],
+                    ov["snippet"],
+                    f'Custom <{ov["tag"]} role="{ov["role"]}"> overlay does not restore focus to its trigger on close.',
+                )
+
         for ctrl in self.form_controls:
             linked = bool(ctrl["id"] and ctrl["id"] in self.label_fors)
             if not (ctrl["wrapped_in_label"] or linked or ctrl["has_aria"]):
